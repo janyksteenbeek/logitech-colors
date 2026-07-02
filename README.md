@@ -91,9 +91,10 @@ Any six-digit RGB hex color is also accepted.
 
 macOS:
 
-The tool tries normal HID output reports first. If macOS denies access to the
-keyboard HID interface, it falls back to direct USB SET_REPORT control transfers
-through `libusb`. This fallback was tested with `046d:c339` on Apple Silicon.
+The tool uses direct USB SET_REPORT control transfers through `libusb` first.
+If that fails, it falls back to normal HID output reports. The USB path was
+tested with `046d:c339` on Apple Silicon and avoids macOS accepting HID writes
+that do not visibly update the keyboard.
 
 Linux:
 

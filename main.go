@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -214,6 +215,12 @@ func parseColor(value string) (rgb, error) {
 }
 
 func writeReports(info *hid.DeviceInfo, reports [][]byte) error {
+	if runtime.GOOS == "darwin" {
+		if err := writeReportsUSBNoClaim(info.VendorID, info.ProductID, reports); err == nil {
+			return nil
+		}
+	}
+
 	device, err := hid.OpenPath(info.Path)
 	if err != nil {
 		if usbErr := writeReportsUSBNoClaim(info.VendorID, info.ProductID, reports); usbErr == nil {
