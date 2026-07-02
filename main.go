@@ -58,7 +58,7 @@ func main() {
 		exitf("initialize HID: %v", err)
 	}
 	defer hid.Exit()
-	hid.SetOpenExclusive(false)
+	setHIDOpenExclusive(false)
 
 	keyboards := findKeyboards()
 	if *list {
