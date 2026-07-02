@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64
+            runner: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            binary: logitech-colors
+            archive: logitech-colors_linux_amd64.tar.gz
+          - name: windows-amd64
+            runner: windows-latest
+            goos: windows
+            goarch: amd64
+            binary: logitech-colors.exe
+            archive: logitech-colors_windows_amd64.zip
+          - name: darwin-arm64
+            runner: macos-26
+            goos: darwin
+            goarch: arm64
+            binary: logitech-colors
+            archive: logitech-colors_darwin_arm64.tar.gz
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install Linux dependencies
+        if: matrix.goos == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc libudev-dev
+
+      - name: Install macOS dependencies
+        if: matrix.goos == 'darwin'
+        run: |
+          brew install libusb pkg-config
+
+      - name: Add Windows C compiler to PATH
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          gcc --version
+
+      - name: Test
+        env:
+          CGO_ENABLED: "1"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go test ./...
+
+      - name: Build
+        env:
+          CGO_ENABLED: "1"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: go build -trimpath -ldflags="-s -w" -o dist/${{ matrix.binary }} .
+
+      - name: Package Unix archive
+        if: matrix.goos != 'windows'
+        run: |
+          cp README.md dist/README.md
+          tar -C dist -czf ${{ matrix.archive }} ${{ matrix.binary }} README.md
+
+      - name: Package Windows archive
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          Copy-Item README.md dist\README.md
+          Compress-Archive -Path dist\${{ matrix.binary }}, dist\README.md -DestinationPath ${{ matrix.archive }}
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: ${{ matrix.archive }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release assets
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'release'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --title "$RELEASE_TAG" --notes "Automated release for $RELEASE_TAG"
+          fi
+          gh release upload "$RELEASE_TAG" release-assets/* --clobber
